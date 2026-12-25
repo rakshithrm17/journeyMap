@@ -1,0 +1,192 @@
+# journeyMap — Architecture & Engineering Documentation
+
+## Change Record Table
+
+> Every code or design change is logged in this table **before the index**, so reviewers can track history at a glance.
+
+| Date | Version / Step | Branch | Summary of Change | Files Affected | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-25 | Step 0 | `main` | Initial repository created with README. | `README.md` | Merged |
+| 2026-12-25 | Step 1 | `feature/initial-setup` | Added `.gitignore` covering Node/Vite/TS, Python (`venv`, `.venv`), media exports (`.mp4`, `.webm`, `.mov`), and personal Google Location History files. | `.gitignore` | Ready to merge |
+| 2026-12-25 | Step 2 | `feature/core-oop-foundation` | Scaffolded Vite/React/TS/Vitest setup, strict OOP core models (`GeoCoordinate`, `PhotoAsset`, `Stop`, `RouteLeg`, `Journey`), `JourneyValidator`, typed errors, interfaces, config, reusable geo/math/file/debounce/logger utilities, 20 unit tests covering edge cases, and living documentation. | `package.json`, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `src/config/*`, `src/core/*`, `src/utils/*`, `src/App.tsx`, `src/main.tsx`, `tests/*`, `docs/ARCHITECTURE.md`, `README.md` | Ready to review |
+
+---
+
+## Index
+
+1. [Project Vision & User Flow](#1-project-vision--user-flow)
+2. [Zero-Backend Architecture](#2-zero-backend-architecture)
+3. [Branching & Release Workflow](#3-branching--release-workflow)
+4. [Folder Structure (Clean OOP + SE)](#4-folder-structure-clean-oop--se)
+5. [Core OOP Domain Model](#5-core-oop-domain-model)
+6. [Edge-Case Rules & Test Coverage](#6-edge-case-rules--test-coverage)
+7. [External Free Services (No API Keys)](#7-external-free-services-no-api-keys)
+8. [Commands](#8-commands)
+
+---
+
+## 1. Project Vision & User Flow
+
+**journeyMap** is a 100% free, browser-based travel map studio hosted on GitHub Pages with no backend, no login, no API keys, and no watermarks.
+
+1. **Home Page:** Simple 3-step guide for first-time users + two big options:
+   - **Image** — high-res static visual journey map (`PNG`/`JPG`)
+   - **Video** — smooth animated journey video (`MP4` via WebCodecs + Mediabunny, with `MediaRecorder` fallback)
+2. **Source Stop:** Pick starting location + **default vehicle** (`Car`, `Bike`, `Airplane`, `Boat`).
+3. **Destinations (1..N):** Add any number of destinations with optional **small pinned photos**. Each leg defaults to the first-selected vehicle and can be overridden individually.
+4. **Return to Source (Optional):** Single toggle at the end appends a closing leg back to `Source` (defaults to first-selected vehicle, still changeable).
+5. **Preview & Export:** Smooth moving vehicle animation, crisp pinned photos, zero watermarks.
+
+---
+
+## 2. Zero-Backend Architecture
+
+```mermaid
+flowchart TD
+    GHP["GitHub Pages (Free Static Hosting)"] --> App["User Browser (100% Client-Side SPA)"]
+    App --> Core["src/core (OOP Models, Validators, Interfaces)"]
+    App --> Utils["src/utils (Geo, Math, Debounce, File, Logger)"]
+    App --> Config["src/config (Constants, Vehicle Meta, Tile URLs)"]
+    App --> Services["Future: src/services (Geocoder, Router, MapLibre, Exporter)"]
+    Services --> FreeAPIs["Free CORS APIs (OpenFreeMap, EOX, AWS DEM, Photon, OSRM)"]
+```
+
+---
+
+## 3. Branching & Release Workflow
+
+| Branch | Purpose |
+| :--- | :--- |
+| `main` | Stable reviewed branch — all feature branches merge here after user approval. |
+| `feature/<step-name>` | Isolated branch per development step for review before merge. |
+| `release` | Updated from `main` when publishing to GitHub Pages. |
+
+---
+
+## 4. Folder Structure (Clean OOP + SE)
+
+```text
+journeyMap/
+├── docs/
+│   └── ARCHITECTURE.md          # Living doc (record table before index)
+├── src/
+│   ├── config/                  # Centralized constants & presets
+│   │   ├── appConfig.ts
+│   │   ├── vehicleConfig.ts
+│   │   └── index.ts
+│   ├── core/                    # Pure OOP domain layer (zero React imports)
+│   │   ├── enums.ts             # VehicleType, OutputMode, StopRole, AspectRatio
+│   │   ├── errors/AppError.ts   # Typed domain error hierarchy
+│   │   ├── interfaces/index.ts  # Contracts (IGeocoder, IRouteProvider, IExporter, ...)
+│   │   ├── models/              # GeoCoordinate, PhotoAsset, Stop, RouteLeg, Journey
+│   │   ├── validators/          # JourneyValidator
+│   │   └── index.ts
+│   ├── utils/                   # Stateless reusable helpers
+│   │   ├── mathUtils.ts         # clamp, lerp, deg/rad, easing, longitude normalization
+│   │   ├── geoUtils.ts          # Haversine, bearing, antimeridian-safe slerp arc
+│   │   ├── debounce.ts          # API rate-limit helper
+│   │   ├── fileUtils.ts         # ID generation, byte formatter, blob download
+│   │   ├── logger.ts            # Structured scoped Logger class
+│   │   └── index.ts
+│   ├── App.tsx                  # Thin root placeholder (UI added in Step 3)
+│   ├── main.tsx
+│   └── vite-env.d.ts
+└── tests/
+    ├── core.test.ts             # 15 domain & edge-case tests
+    └── geoUtils.test.ts         # 5 math & geodesic tests
+```
+
+> **Rule:** Keep React pages and components thin. Put business logic, validation, math, APIs, map control, and export pipelines inside typed classes and pure utilities.
+
+---
+
+## 5. Core OOP Domain Model
+
+```mermaid
+classDiagram
+    class Journey {
+        +outputMode: OutputMode
+        +defaultVehicle: VehicleType
+        +returnToSource: boolean
+        +source: Stop | null
+        +destinations: Stop[]
+        +legs: RouteLeg[]
+        +setSource(stop, defaultVehicle?)
+        +setDefaultVehicle(vehicle)
+        +addDestination(stop, vehicleOverride?)
+        +removeDestination(stopId)
+        +reorderDestinations(from, to)
+        +setLegVehicle(legId, vehicle)
+        +resetLegVehicleToDefault(legId)
+        +setReturnToSource(enabled, returnVehicleOverride?)
+        +rebuildLegs()
+    }
+    class Stop {
+        +id: string
+        +label: string
+        +role: StopRole
+        +coordinate: GeoCoordinate
+        +photo: PhotoAsset | null
+    }
+    class RouteLeg {
+        +fromStopId: string
+        +toStopId: string
+        +vehicle: VehicleType
+        +isVehicleOverridden: boolean
+        +isReturnLeg: boolean
+        +distanceKm: number
+        +geometry: GeoCoordinate[]
+    }
+    Journey *-- "0..1" Stop : source
+    Journey *-- "*" Stop : destinations
+    Journey *-- "*" RouteLeg : legs
+```
+
+- **Default Vehicle Policy:** Changing `defaultVehicle` updates every leg where `isVehicleOverridden === false`. Legs manually customized by the user keep their chosen vehicle.
+- **Idempotent Return Leg:** `Journey.rebuildLegs()` regenerates legs deterministically from `[source, ...destinations, ...(returnToSource ? [source] : [])]` so toggling `returnToSource` ON/OFF never creates duplicate legs.
+
+---
+
+## 6. Edge-Case Rules & Test Coverage
+
+All rules below are verified automatically by `npm test`:
+
+1. Blank or whitespace-only source/destination names are rejected.
+2. Non-finite or out-of-range coordinates (`lat` outside `-90..90`, `lng` outside `-180..180`) are rejected.
+3. Unknown/unsupported vehicles are rejected (`car`, `bike`, `airplane`, `boat` only).
+4. Adding a destination before setting `source` is blocked.
+5. Consecutive duplicate stops (`< 10 m` apart) are blocked.
+6. Enabling `returnToSource` with 0 destinations is safely ignored.
+7. Toggling `returnToSource` ON → OFF → ON is idempotent (exactly 1 return leg).
+8. Deleting the last destination auto-disables `returnToSource` (no dangling leg).
+9. Updating `defaultVehicle` affects only non-overridden legs; overridden legs persist until reset.
+10. Reordering or deleting middle destinations cleanly rebuilds leg links.
+11. Selecting `car`/`bike` for `> 2,000 km` triggers a friendly non-blocking warning.
+12. Trans-Pacific routes (e.g., Tokyo → San Francisco) interpolate the shortest arc across ±180°.
+13. Full `toJSON()` / `fromJSON()` serialization preserves photos, overrides, and return legs.
+14. Photos validate MIME type (`jpeg`, `png`, `webp`), non-empty size, `<= 10 MB` upload cap, and valid data URLs.
+15. Video export requires `>= 1` destination; Image export allows a single Source pin.
+
+---
+
+## 7. External Free Services (No API Keys)
+
+| Purpose | Service | Why |
+| :--- | :--- | :--- |
+| Vector Map Styles | OpenFreeMap (`tiles.openfreemap.org`) | Free, CORS-safe, no API key |
+| Satellite Imagery | EOX Sentinel-2 Cloudless (`tiles.maps.eox.at`) | Free, CORS-safe for canvas export |
+| 3D Terrain DEM | AWS S3 Mapzen Terrarium (`elevation-tiles-prod`) | Free Open Data, CORS-safe (`encoding: 'terrarium'`) |
+| Geocoding Search | Photon (`photon.komoot.io`) | Free, CORS-safe, typo-tolerant autocomplete |
+| Road Routing | OSRM (`router.project-osrm.org`) | Free with geodesic arc fallback |
+
+---
+
+## 8. Commands
+
+```bash
+npm install        # Install dependencies
+npm run dev        # Start local dev server
+npm run typecheck  # Strict TypeScript check
+npm test           # Run Vitest unit & edge-case tests
+npm run build      # Typecheck + production build
+```
