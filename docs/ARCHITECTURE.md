@@ -14,6 +14,7 @@
 | 2026-12-25 | Step 5 | `feature/smooth-camera-and-polaroid-pins` | Eliminated camera shaking using frame-rate-independent exponential damping (`CameraSmoother`) + direct 60 fps `requestAnimationFrame` loop (zero React re-render jitter), added automatic **cinematic outro zoom-out & hold** showing the full completed trip after finishing (`0-78%` travel, `78-92%` smooth zoom-out, `92-100%` hold), and upgraded pinned photos to larger **square Polaroid frames** (`80×80` rounded square + pointer + caption) on both live map and PNG export (+1 test, 30 total). | `src/services/map/CameraSmoother.ts`, `src/services/map/RouteAnimationController.ts`, `src/services/export/MapCanvasCompositor.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/styles/theme.css`, `tests/animation.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
 | 2026-12-25 | Step 6 | `feature/gpu-route-60fps-and-leg-camera` | Eliminated playback lag by switching from per-frame `setData()` GeoJSON re-uploads to **static per-leg GPU `line-gradient` animation** (`lineMetrics: true`), added **Ramer-Douglas-Peucker polyline simplification** (`simplifyPolyline` capping huge 5,000+ vertex OSRM routes to ~360 crisp bend-preserving vertices), added **per-leg dynamic zoom** (`computeLegZoom`) + **destination dwell pop-in** so the camera moves smoothly along each destination instead of cramming all stops into one zoomed-out frame (+2 tests, 32 total). | `src/utils/geoUtils.ts`, `src/services/routing/OsrmRouteService.ts`, `src/services/map/RouteAnimationController.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/styles/theme.css`, `tests/animation.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
 | 2026-12-25 | Step 7 | `feature/video-export-mp4` | Added one-click **Download Video (MP4)** powered by **WebCodecs + Mediabunny** deterministic frame-by-frame encoding (zero watermarks, even H.264 dimensions, progress bar & cancel button, live distance counter + moving vehicle + Polaroid photo pop-ins), with automatic `MediaRecorder` `.webm` fallback (+2 tests, 34 total). | `package.json`, `src/services/export/MapCanvasCompositor.ts`, `src/services/export/MapVideoExporter.ts`, `src/services/index.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/styles/theme.css`, `tests/export.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
+| 2026-12-25 | Step 8 | `feature/crisp-export-and-smart-labels` | Fixed missing route lines & lag in exported MP4 videos by drawing **crisp white-cased vector routes directly on the 2D compositor canvas** (eliminating flaky WebGL `line-gradient` timing), added **smart non-overlapping Polaroid card collision avoidance** (`layoutFloatingCards` with subtle leader lines so Goa/Gokarna never overlap or cover the title), upgraded PNG export into a clean **editorial travel poster** (centered title pill + bottom route strip), increased safe bounds padding, and logged **Whole-Year Journey Recap Reel** as the next roadmap feature (+1 test, 35 total). | `src/utils/labelLayout.ts`, `src/utils/index.ts`, `src/services/export/MapCanvasCompositor.ts`, `src/services/export/MapVideoExporter.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `tests/labelLayout.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
 
 ---
 
@@ -210,3 +211,12 @@ npm run typecheck  # Strict TypeScript check
 npm test           # Run Vitest unit & edge-case tests
 npm run build      # Typecheck + production build
 ```
+
+---
+
+## 9. Planned Next Feature — Whole-Year Journey Recap Reel
+
+- **Input:** Google Maps Timeline / Location History JSON import (parsed 100% locally in browser — zero upload)
+- **Timeline:** Month-by-month animated montage (`Jan → Dec`) with smooth camera pans between trips
+- **Stats Overlay:** Ticking year distance, cities visited, countries/states badge, and Polaroid photo highlights
+- **Export:** Vertical `9:16` MP4 Reel ready for Instagram / YouTube Shorts (zero watermarks)

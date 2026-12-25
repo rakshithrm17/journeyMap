@@ -155,7 +155,8 @@ export class MapVideoExporter {
         }
       }
 
-      await this.waitForMapRender(map);
+      // Settle map tiles thoroughly on the first frame & during zoom-out outro
+      await this.waitForMapSettled(map, i === 0 ? 1200 : frame?.phase === 'outro' ? 220 : 75);
 
       ctx.clearRect(0, 0, width, height);
       this.compositor.renderFrame({
@@ -319,7 +320,7 @@ export class MapVideoExporter {
     };
   }
 
-  private waitForMapRender(map: MapLibreMap): Promise<void> {
+  private waitForMapSettled(map: MapLibreMap, maxWaitMs: number): Promise<void> {
     return new Promise((resolve) => {
       let settled = false;
       const finish = () => {
@@ -328,8 +329,12 @@ export class MapVideoExporter {
         clearTimeout(timeoutId);
         resolve();
       };
-      const timeoutId = setTimeout(finish, 90);
-      map.once('render', finish);
+      const timeoutId = setTimeout(finish, maxWaitMs);
+      if (maxWaitMs >= 200) {
+        map.once('idle', finish);
+      } else {
+        map.once('render', finish);
+      }
       map.triggerRepaint();
     });
   }

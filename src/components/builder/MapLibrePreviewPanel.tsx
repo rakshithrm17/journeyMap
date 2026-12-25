@@ -148,7 +148,10 @@ export function MapLibrePreviewPanel({
 
     const bounds = new maplibregl.LngLatBounds();
     allPoints.forEach((pt) => bounds.extend(pt.toLngLatTuple()));
-    const cam = map.cameraForBounds(bounds, { padding: 80, maxZoom: 11.5 });
+    const cam = map.cameraForBounds(bounds, {
+      padding: { top: 120, bottom: 96, left: 86, right: 86 },
+      maxZoom: 11.2,
+    });
     if (!cam || !cam.center) return null;
 
     const c = maplibregl.LngLat.convert(cam.center);
@@ -607,15 +610,26 @@ export function MapLibrePreviewPanel({
     exportAbortRef.current = abortController;
     const overview = computeOverviewCamera(map);
 
+    const setWebglRouteVisible = (visible: boolean) => {
+      const visibility = visible ? 'visible' : 'none';
+      for (let i = 0; i < mountedLegCountRef.current; i += 1) {
+        if (map.getLayer(legBgLayerId(i))) map.setLayoutProperty(legBgLayerId(i), 'visibility', visibility);
+        if (map.getLayer(legCasingLayerId(i))) map.setLayoutProperty(legCasingLayerId(i), 'visibility', visibility);
+        if (map.getLayer(legActiveLayerId(i))) map.setLayoutProperty(legActiveLayerId(i), 'visibility', visibility);
+      }
+    };
+
     try {
+      setWebglRouteVisible(false);
       const result = await videoExporterRef.current.export({
         map,
         journey,
         fps: 30,
         overviewCamera: overview,
         signal: abortController.signal,
-        applyRouteProgress: (_frameIndex, p01) => {
-          applyFrameToMap(map, p01, 1 / 30, false);
+        applyRouteProgress: (_frameIndex, _p01) => {
+          // Route lines are drawn crisply & deterministically by MapCanvasCompositor
+          // directly on the 2D export canvas, so no flaky WebGL gradient sync is needed!
         },
         onProgress: (p, label) => {
           setExportProgress(p);
@@ -638,6 +652,7 @@ export function MapLibrePreviewPanel({
       setExportStatus(err instanceof Error ? err.message : 'Video export failed.');
       setExportProgress(null);
     } finally {
+      setWebglRouteVisible(true);
       exportAbortRef.current = null;
       setIsExportingVideo(false);
       if (wasPlaying) setPlaying(true);
