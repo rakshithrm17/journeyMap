@@ -5,7 +5,7 @@ import { interpolateGreatCircle } from '../../utils/geoUtils';
 import { AspectRatio, OutputMode, StopRole, VehicleType } from '../enums';
 import { InvalidVehicleError, ValidationError } from '../errors/AppError';
 import { GeoCoordinate } from './GeoCoordinate';
-import { RouteLeg } from './RouteLeg';
+import { RouteLeg, type RouteGeometrySource } from './RouteLeg';
 import { Stop, type StopJSON } from './Stop';
 
 export interface JourneyJSON {
@@ -257,6 +257,17 @@ export class Journey {
     this.rebuildLegs();
   }
 
+  public updateLegRoute(
+    legId: string,
+    geometry: readonly GeoCoordinate[],
+    distanceKm: number,
+    routeSource: RouteGeometrySource,
+  ): void {
+    const leg = this._legs.find((item) => item.id === legId);
+    if (!leg) return;
+    leg.setRouteGeometry(geometry, distanceKm, routeSource);
+  }
+
   public getOrderedStops(): Stop[] {
     if (!this._source) return [];
     const stops = [this._source, ...this._destinations];
@@ -268,9 +279,15 @@ export class Journey {
 
   /**
    * Deterministically rebuilds all legs from current stops and vehicle overrides.
-   * Guarantees idempotency for returnToSource and preserves manual leg overrides.
+   * Guarantees idempotency for returnToSource, preserves manual leg overrides,
+   * and reuses already-fetched road geometries when endpoints and vehicle still match.
    */
   public rebuildLegs(): void {
+    const previousByKey = new Map<string, RouteLeg>();
+    for (const prev of this._legs) {
+      previousByKey.set(`${prev.fromStopId}->${prev.toStopId}:${prev.vehicle}`, prev);
+    }
+
     const orderedStops = this.getOrderedStops();
     const nextLegs: RouteLeg[] = [];
 
@@ -285,23 +302,28 @@ export class Journey {
       const override = isReturnLeg
         ? this._returnVehicleOverride
         : (this._destinationVehicleOverrides.get(to.id) ?? null);
+      const vehicle = override ?? this._defaultVehicle;
+      const existing = previousByKey.get(`${from.id}->${to.id}:${vehicle}`);
 
-      const rawPoints = interpolateGreatCircle(
-        from.coordinate,
-        to.coordinate,
-        APP_CONFIG.geodesicSamplePoints,
-      );
+      const geometry = existing
+        ? existing.geometry
+        : interpolateGreatCircle(
+            from.coordinate,
+            to.coordinate,
+            APP_CONFIG.geodesicSamplePoints,
+          ).map((pt) => new GeoCoordinate(pt.lat, pt.lng));
 
       nextLegs.push(
         new RouteLeg({
           id: isReturnLeg ? `leg-return-${from.id}` : `leg-${from.id}-${to.id}`,
           fromStopId: from.id,
           toStopId: to.id,
-          vehicle: override ?? this._defaultVehicle,
+          vehicle,
           isVehicleOverridden: override !== null,
           isReturnLeg,
-          distanceKm: from.coordinate.distanceToKm(to.coordinate),
-          geometry: rawPoints.map((pt) => new GeoCoordinate(pt.lat, pt.lng)),
+          distanceKm: existing ? existing.distanceKm : from.coordinate.distanceToKm(to.coordinate),
+          routeSource: existing ? existing.routeSource : 'geodesic_fallback',
+          geometry,
         }),
       );
     }

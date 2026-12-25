@@ -9,6 +9,12 @@
 | 2026-12-25 | Step 0 | `main` | Initial repository created with README. | `README.md` | Merged |
 | 2026-12-25 | Step 1 | `feature/initial-setup` | Added `.gitignore` covering Node/Vite/TS, Python (`venv`, `.venv`), media exports (`.mp4`, `.webm`, `.mov`), and personal Google Location History files. | `.gitignore` | Ready to merge |
 | 2026-12-25 | Step 2 | `feature/core-oop-foundation` | Scaffolded Vite/React/TS/Vitest setup, strict OOP core models (`GeoCoordinate`, `PhotoAsset`, `Stop`, `RouteLeg`, `Journey`), `JourneyValidator`, typed errors, interfaces, config, reusable geo/math/file/debounce/logger utilities, 20 unit tests covering edge cases, and living documentation. | `package.json`, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `src/config/*`, `src/core/*`, `src/utils/*`, `src/App.tsx`, `src/main.tsx`, `tests/*`, `docs/ARCHITECTURE.md`, `README.md` | Ready to review |
+| 2026-12-25 | Step 3 | `feature/services-and-ui-shell` | Added OOP service layer (`PhotonGeocoderService`, `GeodesicRouteService`, `OsrmRouteService` with fallback & caching, `LocalStorageRepository`, `PhotoThumbnailProcessor`, `ThemeService`), Light/Dark Studio CSS design system with toggle, thin Home Page (3-step guide + Image/Video cards), thin Journey Builder UI (Source + default vehicle, Destinations with small pinned photos & vehicle overrides, Return to Source toggle, animated schematic preview), and 7 new service unit tests (27 total). | `src/services/*`, `src/styles/theme.css`, `src/components/*`, `src/pages/*`, `src/App.tsx`, `src/main.tsx`, `tests/services.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
+| 2026-12-25 | Step 4 | `feature/maplibre-real-map-and-roads` | Integrated **MapLibre GL JS v5** real map studio (OpenFreeMap Street Map / Clean Light / Cinematic Dark + EOX Satellite + 2D/3D Globe + AWS Terrarium 3D Hills), wired live **OSRM `overview=full` real road-following routes** (winding highways & turns for Car/Bike with geodesic fallback), added arc-length-parameterized `RouteAnimationController` for silky constant-speed vehicle tracking, polaroid pinned photo map markers, aspect ratio framing (`16:9`/`1:1`/`9:16`), and working `PNG` export via `MapCanvasCompositor` (+2 tests, 29 total). | `package.json`, `src/config/mapStyles.ts`, `src/utils/geoUtils.ts`, `src/core/models/RouteLeg.ts`, `src/core/models/Journey.ts`, `src/services/routing/OsrmRouteService.ts`, `src/services/map/RouteAnimationController.ts`, `src/services/export/MapCanvasCompositor.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/pages/BuilderPage.tsx`, `src/App.tsx`, `src/styles/theme.css`, `tests/animation.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
+| 2026-12-25 | Step 5 | `feature/smooth-camera-and-polaroid-pins` | Eliminated camera shaking using frame-rate-independent exponential damping (`CameraSmoother`) + direct 60 fps `requestAnimationFrame` loop (zero React re-render jitter), added automatic **cinematic outro zoom-out & hold** showing the full completed trip after finishing (`0-78%` travel, `78-92%` smooth zoom-out, `92-100%` hold), and upgraded pinned photos to larger **square Polaroid frames** (`80×80` rounded square + pointer + caption) on both live map and PNG export (+1 test, 30 total). | `src/services/map/CameraSmoother.ts`, `src/services/map/RouteAnimationController.ts`, `src/services/export/MapCanvasCompositor.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/styles/theme.css`, `tests/animation.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
+| 2026-12-25 | Step 6 | `feature/gpu-route-60fps-and-leg-camera` | Eliminated playback lag by switching from per-frame `setData()` GeoJSON re-uploads to **static per-leg GPU `line-gradient` animation** (`lineMetrics: true`), added **Ramer-Douglas-Peucker polyline simplification** (`simplifyPolyline` capping huge 5,000+ vertex OSRM routes to ~360 crisp bend-preserving vertices), added **per-leg dynamic zoom** (`computeLegZoom`) + **destination dwell pop-in** so the camera moves smoothly along each destination instead of cramming all stops into one zoomed-out frame (+2 tests, 32 total). | `src/utils/geoUtils.ts`, `src/services/routing/OsrmRouteService.ts`, `src/services/map/RouteAnimationController.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/styles/theme.css`, `tests/animation.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
+| 2026-12-25 | Step 7 | `feature/video-export-mp4` | Added one-click **Download Video (MP4)** powered by **WebCodecs + Mediabunny** deterministic frame-by-frame encoding (zero watermarks, even H.264 dimensions, progress bar & cancel button, live distance counter + moving vehicle + Polaroid photo pop-ins), with automatic `MediaRecorder` `.webm` fallback (+2 tests, 34 total). | `package.json`, `src/services/export/MapCanvasCompositor.ts`, `src/services/export/MapVideoExporter.ts`, `src/services/index.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `src/styles/theme.css`, `tests/export.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
+| 2026-12-25 | Step 8 | `feature/crisp-export-and-smart-labels` | Fixed missing route lines & lag in exported MP4 videos by drawing **crisp white-cased vector routes directly on the 2D compositor canvas** (eliminating flaky WebGL `line-gradient` timing), added **smart non-overlapping Polaroid card collision avoidance** (`layoutFloatingCards` with subtle leader lines so Goa/Gokarna never overlap or cover the title), upgraded PNG export into a clean **editorial travel poster** (centered title pill + bottom route strip), increased safe bounds padding, and logged **Whole-Year Journey Recap Reel** as the next roadmap feature (+1 test, 35 total). | `src/utils/labelLayout.ts`, `src/utils/index.ts`, `src/services/export/MapCanvasCompositor.ts`, `src/services/export/MapVideoExporter.ts`, `src/components/builder/MapLibrePreviewPanel.tsx`, `tests/labelLayout.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
 
 ---
 
@@ -88,12 +94,27 @@ journeyMap/
 │   │   ├── fileUtils.ts         # ID generation, byte formatter, blob download
 │   │   ├── logger.ts            # Structured scoped Logger class
 │   │   └── index.ts
-│   ├── App.tsx                  # Thin root placeholder (UI added in Step 3)
+│   ├── services/                # Concrete OOP implementations of core interfaces
+│   │   ├── geocoding/           # PhotonGeocoderService (cached, debounced)
+│   │   ├── routing/             # OsrmRouteService + GeodesicRouteService fallback
+│   │   ├── media/               # PhotoThumbnailProcessor (auto-compress <= 256px)
+│   │   ├── storage/             # Generic LocalStorageRepository<T>
+│   │   ├── theme/               # ThemeService (Light Studio / Dark Cinematic)
+│   │   └── index.ts
+│   ├── styles/theme.css         # CSS variable design system (light + dark themes)
+│   ├── components/              # Thin reusable UI components
+│   │   ├── common/              # ThemeToggle, StepGuideBar, VehicleSelector
+│   │   └── builder/             # PlaceSearchInput, PhotoPinUploader, StopCard, RoutePreviewPanel
+│   ├── pages/                   # Thin layout pages
+│   │   ├── HomePage.tsx         # 3-step guide + Image / Video cards
+│   │   └── BuilderPage.tsx      # Source, Destinations, Photos, Return toggle, Preview
+│   ├── App.tsx                  # Navigation, Theme & auto-save draft orchestration
 │   ├── main.tsx
 │   └── vite-env.d.ts
 └── tests/
     ├── core.test.ts             # 15 domain & edge-case tests
-    └── geoUtils.test.ts         # 5 math & geodesic tests
+    ├── geoUtils.test.ts         # 5 math & geodesic tests
+    └── services.test.ts         # 7 service, cache, fallback & theme tests
 ```
 
 > **Rule:** Keep React pages and components thin. Put business logic, validation, math, APIs, map control, and export pipelines inside typed classes and pure utilities.
@@ -190,3 +211,12 @@ npm run typecheck  # Strict TypeScript check
 npm test           # Run Vitest unit & edge-case tests
 npm run build      # Typecheck + production build
 ```
+
+---
+
+## 9. Planned Next Feature — Whole-Year Journey Recap Reel
+
+- **Input:** Google Maps Timeline / Location History JSON import (parsed 100% locally in browser — zero upload)
+- **Timeline:** Month-by-month animated montage (`Jan → Dec`) with smooth camera pans between trips
+- **Stats Overlay:** Ticking year distance, cities visited, countries/states badge, and Polaroid photo highlights
+- **Export:** Vertical `9:16` MP4 Reel ready for Instagram / YouTube Shorts (zero watermarks)

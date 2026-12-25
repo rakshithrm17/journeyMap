@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "journey-map": "file:",
+    "maplibre-gl": "^5.24.2",
+    "mediabunny": "^1.66.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
