@@ -3,7 +3,7 @@ name: Deploy journeyMap to GitHub Pages
 on:
   push:
     branches:
-      - release
+      - Release
   workflow_dispatch:
 
 permissions:

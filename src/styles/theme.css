@@ -361,8 +361,8 @@ select {
 /* Vehicle Selector */
 .vehicle-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
 }
 
 .vehicle-pill {

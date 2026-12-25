@@ -29,6 +29,15 @@ export const VEHICLE_CONFIG: Readonly<Record<VehicleType, VehicleMeta>> = {
     supportsRoadRouting: true,
     arcLiftFactor: 0,
   },
+  [VehicleType.TRAIN]: {
+    type: VehicleType.TRAIN,
+    label: 'Train',
+    emoji: '🚆',
+    routeColor: '#ea580c',
+    averageSpeedKmh: 95,
+    supportsRoadRouting: true,
+    arcLiftFactor: 0,
+  },
   [VehicleType.AIRPLANE]: {
     type: VehicleType.AIRPLANE,
     label: 'Airplane',
@@ -52,6 +61,7 @@ export const VEHICLE_CONFIG: Readonly<Record<VehicleType, VehicleMeta>> = {
 export const ALL_VEHICLES: readonly VehicleType[] = [
   VehicleType.CAR,
   VehicleType.BIKE,
+  VehicleType.TRAIN,
   VehicleType.AIRPLANE,
   VehicleType.BOAT,
 ];

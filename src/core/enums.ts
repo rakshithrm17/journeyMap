@@ -1,6 +1,7 @@
 export enum VehicleType {
   CAR = 'car',
   BIKE = 'bike',
+  TRAIN = 'train',
   AIRPLANE = 'airplane',
   BOAT = 'boat',
 }
