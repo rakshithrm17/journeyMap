@@ -97,3 +97,91 @@ export function shortestLongitudeDelta(fromLng: number, toLng: number): number {
   if (delta < -180) delta += 360;
   return delta;
 }
+
+/**
+ * Builds cumulative arc-length distances (in km) along a polyline so animation moves
+ * at uniform visual speed regardless of vertex density along winding roads.
+ */
+export function buildCumulativeDistances(points: readonly RawCoordinate[]): number[] {
+  if (points.length === 0) return [];
+  const cumulative = [0];
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    total += haversineDistanceKm(points[i - 1], points[i]);
+    cumulative.push(total);
+  }
+  return cumulative;
+}
+
+export interface PathSample {
+  readonly coordinate: RawCoordinate;
+  readonly bearingDegrees: number;
+  readonly segmentIndex: number;
+  readonly trail: RawCoordinate[];
+}
+
+/**
+ * Samples a polyline at normalized arc-length progress t in [0, 1].
+ */
+export function samplePathByDistance(
+  points: readonly RawCoordinate[],
+  cumulativeKm: readonly number[],
+  t: number,
+): PathSample | null {
+  if (points.length === 0) return null;
+  if (points.length === 1) {
+    return {
+      coordinate: points[0],
+      bearingDegrees: 0,
+      segmentIndex: 0,
+      trail: [points[0]],
+    };
+  }
+
+  const clamped = clamp(t, 0, 1);
+  const totalKm = cumulativeKm[cumulativeKm.length - 1] ?? 0;
+  if (totalKm <= 1e-6) {
+    return {
+      coordinate: points[0],
+      bearingDegrees: 0,
+      segmentIndex: 0,
+      trail: [points[0], points[points.length - 1]],
+    };
+  }
+
+  const targetKm = clamped * totalKm;
+
+  // Binary search for segment containing targetKm.
+  let lo = 0;
+  let hi = cumulativeKm.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (cumulativeKm[mid] <= targetKm) lo = mid;
+    else hi = mid;
+  }
+
+  const segStartKm = cumulativeKm[lo];
+  const segEndKm = cumulativeKm[hi];
+  const segLen = Math.max(1e-9, segEndKm - segStartKm);
+  const localT = clamp((targetKm - segStartKm) / segLen, 0, 1);
+
+  const p0 = points[lo];
+  const p1 = points[hi];
+  const lngDelta = shortestLongitudeDelta(p0.lng, p1.lng);
+
+  const coordinate: RawCoordinate = {
+    lat: p0.lat + (p1.lat - p0.lat) * localT,
+    lng: normalizeLongitude(p0.lng + lngDelta * localT),
+  };
+
+  const bearingDegrees = computeBearingDegrees(p0, p1);
+  const trail: RawCoordinate[] = points.slice(0, lo + 1);
+  trail.push(coordinate);
+
+  return {
+    coordinate,
+    bearingDegrees,
+    segmentIndex: lo,
+    trail,
+  };
+}

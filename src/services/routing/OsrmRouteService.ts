@@ -53,7 +53,7 @@ export class OsrmRouteService implements IRouteProvider {
     if (cached) return cached;
 
     const profile = vehicle === VehicleType.BIKE ? 'cycling' : 'driving';
-    const url = `${this.baseUrl}${profile}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=simplified&geometries=geojson`;
+    const url = `${this.baseUrl}${profile}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
 
     try {
       const response = await this.fetchImpl(url);

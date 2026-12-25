@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   type GeoCoordinate,
   type IGeocoder,
   type IPhotoProcessor,
+  type IRouteProvider,
   Journey,
   JourneyValidator,
   type PhotoAsset,
@@ -12,14 +13,16 @@ import {
 } from '../core';
 import { VEHICLE_CONFIG } from '../config/vehicleConfig';
 import { PlaceSearchInput } from '../components/builder/PlaceSearchInput';
-import { RoutePreviewPanel } from '../components/builder/RoutePreviewPanel';
+import { MapLibrePreviewPanel } from '../components/builder/MapLibrePreviewPanel';
 import { StopCard } from '../components/builder/StopCard';
 import { VehicleSelector } from '../components/common/VehicleSelector';
 
 interface BuilderPageProps {
   readonly journey: Journey;
   readonly revision: number;
+  readonly isDarkTheme: boolean;
   readonly geocoder: IGeocoder;
+  readonly routeProvider: IRouteProvider;
   readonly photoProcessor: IPhotoProcessor;
   readonly onMutate: () => void;
   readonly onBackHome: () => void;
@@ -28,17 +31,86 @@ interface BuilderPageProps {
 export function BuilderPage({
   journey,
   revision,
+  isDarkTheme,
   geocoder,
+  routeProvider,
   photoProcessor,
   onMutate,
   onBackHome,
 }: BuilderPageProps) {
   const [formError, setFormError] = useState<string | null>(null);
+  const [isRouting, setIsRouting] = useState(false);
 
   const validation = useMemo(
     () => JourneyValidator.canExport(journey),
     [journey, revision],
   );
+
+  // Automatically fetch real road-following routes (OSRM) whenever stops or vehicles change.
+  const legSignature = useMemo(
+    () =>
+      journey.legs
+        .map(
+          (leg) =>
+            `${leg.id}:${leg.vehicle}:${leg.routeSource}`,
+        )
+        .join('|'),
+    [journey, revision],
+  );
+
+  useEffect(() => {
+    const orderedStops = journey.getOrderedStops();
+    const pendingLegs = journey.legs
+      .map((leg, idx) => ({
+        leg,
+        from: orderedStops[idx],
+        to: orderedStops[idx + 1],
+      }))
+      .filter(
+        ({ leg, from, to }) =>
+          Boolean(from && to) &&
+          VEHICLE_CONFIG[leg.vehicle].supportsRoadRouting &&
+          leg.routeSource !== 'api',
+      );
+
+    if (pendingLegs.length === 0) return;
+
+    let cancelled = false;
+    setIsRouting(true);
+
+    Promise.all(
+      pendingLegs.map(async ({ leg, from, to }) => {
+        const result = await routeProvider.computeRoute(
+          from.coordinate,
+          to.coordinate,
+          leg.vehicle,
+        );
+        if (!cancelled && result.source === 'api') {
+          journey.updateLegRoute(
+            leg.id,
+            result.geometry,
+            result.distanceKm,
+            result.source,
+          );
+          return true;
+        }
+        return false;
+      }),
+    )
+      .then((updates) => {
+        if (!cancelled && updates.some(Boolean)) {
+          onMutate();
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsRouting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [legSignature]);
 
   const handleSetSource = (label: string, coordinate: GeoCoordinate) => {
     setFormError(null);
@@ -67,6 +139,7 @@ export function BuilderPage({
 
   const handleDefaultVehicleChange = (vehicle: VehicleType) => {
     journey.setDefaultVehicle(vehicle);
+    journey.rebuildLegs();
     onMutate();
   };
 
@@ -104,7 +177,7 @@ export function BuilderPage({
               journey.setTitle(e.target.value);
               onMutate();
             }}
-            placeholder="e.g. Bengaluru to Kochi Road Trip"
+            placeholder="e.g. Bengaluru to Sringeri Bike Trip"
           />
         </div>
 
@@ -158,6 +231,7 @@ export function BuilderPage({
                     leg
                       ? (v) => {
                           journey.setLegVehicle(leg.id, v);
+                          journey.rebuildLegs();
                           onMutate();
                         }
                       : undefined
@@ -166,6 +240,7 @@ export function BuilderPage({
                     leg
                       ? () => {
                           journey.resetLegVehicleToDefault(leg.id);
+                          journey.rebuildLegs();
                           onMutate();
                         }
                       : undefined
@@ -196,7 +271,7 @@ export function BuilderPage({
 
             <PlaceSearchInput
               geocoder={geocoder}
-              placeholder="Add next destination (e.g. Mysuru, Goa, Tokyo)"
+              placeholder="Add next destination (e.g. Sringeri, Mysuru, Goa)"
               onSelect={handleAddDestination}
             />
           </div>
@@ -209,7 +284,7 @@ export function BuilderPage({
               <div>
                 <strong>Return to Source ({journey.source.label})</strong>
                 <div className="muted">
-                  Adds a closing leg back home using {VEHICLE_CONFIG[journey.defaultVehicle].label} by default.
+                  Adds a closing road/flight leg back using {VEHICLE_CONFIG[journey.defaultVehicle].label} by default.
                 </div>
               </div>
               <input
@@ -235,6 +310,7 @@ export function BuilderPage({
                       className="btn btn-ghost btn-sm"
                       onClick={() => {
                         journey.resetLegVehicleToDefault(returnLeg.id);
+                        journey.rebuildLegs();
                         onMutate();
                       }}
                     >
@@ -246,6 +322,7 @@ export function BuilderPage({
                   value={returnLeg.vehicle}
                   onChange={(vehicle) => {
                     journey.setLegVehicle(returnLeg.id, vehicle);
+                    journey.rebuildLegs();
                     onMutate();
                   }}
                 />
@@ -270,7 +347,12 @@ export function BuilderPage({
           ))}
       </section>
 
-      <RoutePreviewPanel journey={journey} revision={revision} />
+      <MapLibrePreviewPanel
+        journey={journey}
+        revision={revision}
+        isDarkTheme={isDarkTheme}
+        isRouting={isRouting}
+      />
     </main>
   );
 }

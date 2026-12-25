@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Journey, type JourneyJSON, OutputMode } from './core';
 import {
   LocalStorageRepository,
+  OsrmRouteService,
   PhotoThumbnailProcessor,
   PhotonGeocoderService,
   ThemeService,
@@ -17,6 +18,7 @@ export function App() {
   const themeService = useMemo(() => new ThemeService(), []);
   const storageRepo = useMemo(() => new LocalStorageRepository<JourneyJSON>(), []);
   const geocoder = useMemo(() => new PhotonGeocoderService(), []);
+  const routeProvider = useMemo(() => new OsrmRouteService(), []);
   const photoProcessor = useMemo(() => new PhotoThumbnailProcessor(), []);
 
   const [theme, setTheme] = useState<ThemeMode>(() => themeService.getInitialTheme());
@@ -80,7 +82,9 @@ export function App() {
         <BuilderPage
           journey={journeyRef.current}
           revision={revision}
+          isDarkTheme={theme === 'dark'}
           geocoder={geocoder}
+          routeProvider={routeProvider}
           photoProcessor={photoProcessor}
           onMutate={handleMutate}
           onBackHome={() => setView('home')}
