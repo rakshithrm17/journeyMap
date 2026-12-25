@@ -9,6 +9,7 @@
 | 2026-12-25 | Step 0 | `main` | Initial repository created with README. | `README.md` | Merged |
 | 2026-12-25 | Step 1 | `feature/initial-setup` | Added `.gitignore` covering Node/Vite/TS, Python (`venv`, `.venv`), media exports (`.mp4`, `.webm`, `.mov`), and personal Google Location History files. | `.gitignore` | Ready to merge |
 | 2026-12-25 | Step 2 | `feature/core-oop-foundation` | Scaffolded Vite/React/TS/Vitest setup, strict OOP core models (`GeoCoordinate`, `PhotoAsset`, `Stop`, `RouteLeg`, `Journey`), `JourneyValidator`, typed errors, interfaces, config, reusable geo/math/file/debounce/logger utilities, 20 unit tests covering edge cases, and living documentation. | `package.json`, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `src/config/*`, `src/core/*`, `src/utils/*`, `src/App.tsx`, `src/main.tsx`, `tests/*`, `docs/ARCHITECTURE.md`, `README.md` | Ready to review |
+| 2026-12-25 | Step 3 | `feature/services-and-ui-shell` | Added OOP service layer (`PhotonGeocoderService`, `GeodesicRouteService`, `OsrmRouteService` with fallback & caching, `LocalStorageRepository`, `PhotoThumbnailProcessor`, `ThemeService`), Light/Dark Studio CSS design system with toggle, thin Home Page (3-step guide + Image/Video cards), thin Journey Builder UI (Source + default vehicle, Destinations with small pinned photos & vehicle overrides, Return to Source toggle, animated schematic preview), and 7 new service unit tests (27 total). | `src/services/*`, `src/styles/theme.css`, `src/components/*`, `src/pages/*`, `src/App.tsx`, `src/main.tsx`, `tests/services.test.ts`, `docs/ARCHITECTURE.md` | Ready to review |
 
 ---
 
@@ -88,12 +89,27 @@ journeyMap/
 │   │   ├── fileUtils.ts         # ID generation, byte formatter, blob download
 │   │   ├── logger.ts            # Structured scoped Logger class
 │   │   └── index.ts
-│   ├── App.tsx                  # Thin root placeholder (UI added in Step 3)
+│   ├── services/                # Concrete OOP implementations of core interfaces
+│   │   ├── geocoding/           # PhotonGeocoderService (cached, debounced)
+│   │   ├── routing/             # OsrmRouteService + GeodesicRouteService fallback
+│   │   ├── media/               # PhotoThumbnailProcessor (auto-compress <= 256px)
+│   │   ├── storage/             # Generic LocalStorageRepository<T>
+│   │   ├── theme/               # ThemeService (Light Studio / Dark Cinematic)
+│   │   └── index.ts
+│   ├── styles/theme.css         # CSS variable design system (light + dark themes)
+│   ├── components/              # Thin reusable UI components
+│   │   ├── common/              # ThemeToggle, StepGuideBar, VehicleSelector
+│   │   └── builder/             # PlaceSearchInput, PhotoPinUploader, StopCard, RoutePreviewPanel
+│   ├── pages/                   # Thin layout pages
+│   │   ├── HomePage.tsx         # 3-step guide + Image / Video cards
+│   │   └── BuilderPage.tsx      # Source, Destinations, Photos, Return toggle, Preview
+│   ├── App.tsx                  # Navigation, Theme & auto-save draft orchestration
 │   ├── main.tsx
 │   └── vite-env.d.ts
 └── tests/
     ├── core.test.ts             # 15 domain & edge-case tests
-    └── geoUtils.test.ts         # 5 math & geodesic tests
+    ├── geoUtils.test.ts         # 5 math & geodesic tests
+    └── services.test.ts         # 7 service, cache, fallback & theme tests
 ```
 
 > **Rule:** Keep React pages and components thin. Put business logic, validation, math, APIs, map control, and export pipelines inside typed classes and pure utilities.
