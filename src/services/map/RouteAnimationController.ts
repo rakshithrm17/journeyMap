@@ -5,7 +5,15 @@ import {
   samplePathByDistance,
   type RawCoordinate,
 } from '../../utils/geoUtils';
-import { easeInOutCubic } from '../../utils/mathUtils';
+import { clamp, easeInOutCubic } from '../../utils/mathUtils';
+
+export type AnimationPhase = 'travel' | 'outro' | 'hold';
+
+export const ANIMATION_TIMELINE = {
+  travelEnd: 0.78, // 0..78%: smooth road travel
+  outroEnd: 0.92, // 78..92%: smooth zoom-out to full route overview
+  // 92..100%: gentle hold showing entire completed trip
+} as const;
 
 export interface LegAnimationCache {
   readonly leg: RouteLeg;
@@ -14,6 +22,9 @@ export interface LegAnimationCache {
 }
 
 export interface AnimationFrameState {
+  readonly phase: AnimationPhase;
+  readonly travelProgress01: number;
+  readonly outroZoom01: number;
   readonly activeLegIndex: number;
   readonly activeLeg: RouteLeg;
   readonly activeVehicle: VehicleType;
@@ -27,9 +38,10 @@ export interface AnimationFrameState {
 }
 
 /**
- * Stateless/pure OOP animation timeline calculator.
+ * Pure OOP animation timeline calculator.
  * Given a Journey and normalized progress [0, 1], deterministically computes
- * exact vehicle position, bearing, traveled distance, and revealed road trails.
+ * travel vs. outro zoom-out phase, exact vehicle position on the road,
+ * traveled distance, and revealed road trails.
  */
 export class RouteAnimationController {
   private readonly caches: LegAnimationCache[];
@@ -52,13 +64,35 @@ export class RouteAnimationController {
   public sampleAt(progress01: number): AnimationFrameState | null {
     if (this.caches.length === 0) return null;
 
-    const clamped = Math.min(1, Math.max(0, progress01));
-    const scaled = clamped * this.caches.length;
+    const p = clamp(progress01, 0, 1);
+
+    let phase: AnimationPhase = 'travel';
+    let travelProgress01 = 1;
+    let outroZoom01 = 0;
+
+    if (p < ANIMATION_TIMELINE.travelEnd) {
+      phase = 'travel';
+      travelProgress01 = p / ANIMATION_TIMELINE.travelEnd;
+      outroZoom01 = 0;
+    } else if (p < ANIMATION_TIMELINE.outroEnd) {
+      phase = 'outro';
+      travelProgress01 = 1;
+      outroZoom01 = easeInOutCubic(
+        (p - ANIMATION_TIMELINE.travelEnd) /
+          (ANIMATION_TIMELINE.outroEnd - ANIMATION_TIMELINE.travelEnd),
+      );
+    } else {
+      phase = 'hold';
+      travelProgress01 = 1;
+      outroZoom01 = 1;
+    }
+
+    const scaled = travelProgress01 * this.caches.length;
     const activeLegIndex = Math.min(
       this.caches.length - 1,
       Math.floor(scaled),
     );
-    const localRaw = clamped >= 1 ? 1 : scaled - activeLegIndex;
+    const localRaw = travelProgress01 >= 1 ? 1 : scaled - activeLegIndex;
     const localT = easeInOutCubic(localRaw);
 
     const activeCache = this.caches[activeLegIndex];
@@ -80,6 +114,9 @@ export class RouteAnimationController {
     const meta = VEHICLE_CONFIG[activeCache.leg.vehicle];
 
     return {
+      phase,
+      travelProgress01,
+      outroZoom01,
       activeLegIndex,
       activeLeg: activeCache.leg,
       activeVehicle: activeCache.leg.vehicle,

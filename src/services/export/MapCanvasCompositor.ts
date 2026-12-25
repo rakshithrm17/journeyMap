@@ -9,8 +9,8 @@ export interface MapOverlaySnapshotOptions {
 }
 
 /**
- * Composites the live MapLibre WebGL canvas, pinned stop photos, title banner,
- * and distance pill onto an offscreen 2D canvas for crisp PNG download or video frames.
+ * Composites the live MapLibre WebGL canvas, Polaroid square photo frames,
+ * title banner, and distance pill onto an offscreen 2D canvas for crisp PNG download.
  */
 export class MapCanvasCompositor {
   public async renderSnapshot(options: MapOverlaySnapshotOptions): Promise<HTMLCanvasElement> {
@@ -38,7 +38,7 @@ export class MapCanvasCompositor {
       );
     }
 
-    // 2. Pinned photo markers projected onto screen coordinates
+    // 2. Square Polaroid photo frames & pin markers projected onto screen coordinates
     const stops = journey
       .getOrderedStops()
       .filter((stop, idx, arr) => arr.findIndex((s) => s.id === stop.id) === idx);
@@ -48,46 +48,93 @@ export class MapCanvasCompositor {
       const pt = map.project(stop.coordinate.toLngLatTuple());
       const x = pt.x * dpr;
       const y = pt.y * dpr;
-      const radius = (stop.photo ? 24 : 9) * dpr;
+      const isSource = i === 0;
+      const accent = isSource ? '#16a34a' : '#2563eb';
 
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 3 * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = i === 0 ? '#16a34a' : '#2563eb';
-      ctx.fill();
-
       if (stop.photo) {
+        const imgSize = 80 * dpr;
+        const pad = 6 * dpr;
+        const labelH = 22 * dpr;
+        const cardW = imgSize + pad * 2;
+        const cardH = imgSize + pad * 2 + labelH;
+        const pointerH = 9 * dpr;
+        const cardX = x - cardW / 2;
+        const cardY = y - cardH - pointerH;
+
+        // Soft drop shadow
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.35)';
+        ctx.shadowBlur = 14 * dpr;
+        ctx.shadowOffsetY = 5 * dpr;
+
+        // White Polaroid frame
+        ctx.fillStyle = '#ffffff';
+        this.roundRect(ctx, cardX, cardY, cardW, cardH, 10 * dpr);
+        ctx.fill();
+
+        // Bottom pointer triangle
+        ctx.beginPath();
+        ctx.moveTo(x - 7 * dpr, cardY + cardH - 1 * dpr);
+        ctx.lineTo(x + 7 * dpr, cardY + cardH - 1 * dpr);
+        ctx.lineTo(x, cardY + cardH + pointerH);
+        ctx.closePath();
+        ctx.fill();
+
+        // Reset shadow before drawing photo & border
+        ctx.shadowColor = 'transparent';
+        ctx.lineWidth = 2.5 * dpr;
+        ctx.strokeStyle = accent;
+        this.roundRect(ctx, cardX, cardY, cardW, cardH, 10 * dpr);
+        ctx.stroke();
+
+        // Photo clipped to rounded square
         const img = await this.loadDataUrl(stop.photo.thumbnailDataUrl);
         if (img) {
           ctx.save();
-          ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          this.roundRect(ctx, cardX + pad, cardY + pad, imgSize, imgSize, 6 * dpr);
           ctx.clip();
-          ctx.drawImage(img, x - radius, y - radius, radius * 2, radius * 2);
+          this.drawCoverImage(ctx, img, cardX + pad, cardY + pad, imgSize, imgSize);
           ctx.restore();
         }
+
+        // Caption inside Polaroid bottom
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `700 ${Math.round(11 * dpr)}px Inter, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          stop.label,
+          x,
+          cardY + pad + imgSize + labelH / 2 + 1 * dpr,
+          imgSize,
+        );
+      } else {
+        const radius = 9 * dpr;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 3 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.fill();
+
+        ctx.font = `700 ${Math.round(12 * dpr)}px Inter, sans-serif`;
+        const textWidth = ctx.measureText(stop.label).width;
+        const pillW = textWidth + 14 * dpr;
+        const pillH = 22 * dpr;
+        const pillY = y + radius + 8 * dpr;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        this.roundRect(ctx, x - pillW / 2, pillY, pillW, pillH, 11 * dpr);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(stop.label, x, pillY + pillH / 2);
       }
-
-      // Stop label pill
-      ctx.font = `700 ${Math.round(12 * dpr)}px Inter, sans-serif`;
-      const textWidth = ctx.measureText(stop.label).width;
-      const pillW = textWidth + 14 * dpr;
-      const pillH = 22 * dpr;
-      const pillY = y + radius + 8 * dpr;
-
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-      this.roundRect(ctx, x - pillW / 2, pillY, pillW, pillH, 11 * dpr);
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(stop.label, x, pillY + pillH / 2);
       ctx.restore();
     }
 
@@ -128,6 +175,31 @@ export class MapCanvasCompositor {
         else reject(new ExportError('Failed to encode PNG image.'));
       }, 'image/png');
     });
+  }
+
+  private drawCoverImage(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const imgRatio = img.width / Math.max(1, img.height);
+    const boxRatio = w / Math.max(1, h);
+    let sx = 0;
+    let sy = 0;
+    let sw = img.width;
+    let sh = img.height;
+
+    if (imgRatio > boxRatio) {
+      sw = img.height * boxRatio;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / boxRatio;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
   }
 
   private roundRect(

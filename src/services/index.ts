@@ -5,4 +5,5 @@ export * from './storage/LocalStorageRepository';
 export * from './media/PhotoThumbnailProcessor';
 export * from './theme/ThemeService';
 export * from './map/RouteAnimationController';
+export * from './map/CameraSmoother';
 export * from './export/MapCanvasCompositor';

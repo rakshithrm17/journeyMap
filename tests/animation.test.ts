@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GeoCoordinate, Journey, OutputMode, Stop, StopRole, VehicleType } from '../src/core';
-import { RouteAnimationController } from '../src/services';
+import { ANIMATION_TIMELINE, CameraSmoother, RouteAnimationController } from '../src/services';
 import { buildCumulativeDistances, samplePathByDistance } from '../src/utils/geoUtils';
 
 describe('Arc-length path sampling & RouteAnimationController', () => {
@@ -55,8 +55,38 @@ describe('Arc-length path sampling & RouteAnimationController', () => {
     expect(journey.legs[0].distanceKm).toBe(336);
 
     const controller = new RouteAnimationController(journey);
-    const mid = controller.sampleAt(0.5);
+    const mid = controller.sampleAt(ANIMATION_TIMELINE.travelEnd * 0.5);
     expect(mid).not.toBeNull();
+    expect(mid!.phase).toBe('travel');
     expect(mid!.traveledKm).toBeCloseTo(168, 0);
+
+    const outro = controller.sampleAt(0.85);
+    expect(outro?.phase).toBe('outro');
+    expect(outro?.outroZoom01).toBeGreaterThan(0);
+    expect(outro?.outroZoom01).toBeLessThan(1);
+
+    const hold = controller.sampleAt(0.98);
+    expect(hold?.phase).toBe('hold');
+    expect(hold?.outroZoom01).toBe(1);
+    expect(hold?.traveledKm).toBeCloseTo(336, 0);
+  });
+
+  it('smooths sudden road turns via CameraSmoother exponential damping', () => {
+    const smoother = new CameraSmoother(2.4);
+    const start = smoother.update({ lat: 13.0, lng: 76.0 }, 0.016);
+    expect(start.lat).toBe(13.0);
+
+    // Sudden sharp turn should move smoothly a fraction toward target (zero snap/shake)
+    const next = smoother.update({ lat: 13.5, lng: 76.5 }, 0.016);
+    expect(next.lat).toBeGreaterThan(13.0);
+    expect(next.lat).toBeLessThan(13.1);
+
+    const blended = CameraSmoother.blendCoordinates(
+      { lat: 12, lng: 76 },
+      { lat: 14, lng: 78 },
+      0.5,
+    );
+    expect(blended.lat).toBeCloseTo(13, 5);
+    expect(blended.lng).toBeCloseTo(77, 5);
   });
 });

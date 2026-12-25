@@ -688,25 +688,53 @@ select {
   pointer-events: none;
 }
 
-.map-photo-pin {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  border: 3px solid #ffffff;
-  overflow: hidden;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  background: #2563eb;
+.map-polaroid-card {
+  position: relative;
+  width: 92px;
+  padding: 5px 5px 6px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 2.5px solid #2563eb;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.34);
+  margin-bottom: 10px;
 }
 
-.map-stop-marker.is-source .map-photo-pin {
-  border-color: #22c55e;
+.map-stop-marker.is-source .map-polaroid-card {
+  border-color: #16a34a;
 }
 
-.map-photo-pin img {
-  width: 100%;
-  height: 100%;
+.map-polaroid-card::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 9px solid #ffffff;
+  filter: drop-shadow(0 2px 2px rgba(15, 23, 42, 0.2));
+}
+
+.map-polaroid-card img {
+  width: 78px;
+  height: 78px;
+  border-radius: 6px;
   object-fit: cover;
   display: block;
+}
+
+.map-polaroid-caption {
+  margin-top: 4px;
+  text-align: center;
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .map-dot-pin {
