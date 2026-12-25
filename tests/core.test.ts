@@ -271,4 +271,13 @@ describe('Photo & Export readiness validation (Edge cases 12-15)', () => {
     imageJourney.setSource(makeSource(), VehicleType.CAR);
     expect(JourneyValidator.canExport(imageJourney).valid).toBe(true);
   });
+
+  it('allows clearing journey title while typing and falls back via displayTitle', () => {
+    const journey = new Journey({ outputMode: OutputMode.VIDEO, title: 'My Trip' });
+    journey.setTitle('');
+    expect(journey.title).toBe('');
+    expect(journey.displayTitle).toBe('My Journey');
+    journey.setTitle('Coorg Ride');
+    expect(journey.displayTitle).toBe('Coorg Ride');
+  });
 });

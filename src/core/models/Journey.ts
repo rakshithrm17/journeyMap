@@ -93,7 +93,12 @@ export class Journey {
   }
 
   public setTitle(title: string): void {
-    this._title = title.trim() || 'My Journey';
+    // Allow clearing the input freely while typing; display/export applies fallback.
+    this._title = title;
+  }
+
+  public get displayTitle(): string {
+    return this._title.trim() || 'My Journey';
   }
 
   public setAspectRatio(ratio: AspectRatio): void {
