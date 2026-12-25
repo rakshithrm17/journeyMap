@@ -6,5 +6,8 @@ export * from './media/PhotoThumbnailProcessor';
 export * from './theme/ThemeService';
 export * from './map/RouteAnimationController';
 export * from './map/CameraSmoother';
+export * from './map/RecapAnimationController';
 export * from './export/MapCanvasCompositor';
 export * from './export/MapVideoExporter';
+export * from './export/RecapCanvasCompositor';
+export * from './export/RecapVideoExporter';

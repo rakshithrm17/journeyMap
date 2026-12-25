@@ -287,7 +287,7 @@ export class MapCanvasCompositor {
     }
 
     // 6. Sleek Editorial Top Title Pill (centered so corners stay clean!)
-    const title = options.title ?? journey.title;
+    const title = options.title ?? journey.displayTitle;
     const distanceDisplay = frame
       ? `${Math.round(frame.traveledKm).toLocaleString()} / ${Math.round(journey.totalDistanceKm).toLocaleString()} km`
       : `${Math.round(journey.totalDistanceKm).toLocaleString()} km`;

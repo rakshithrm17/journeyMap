@@ -6,4 +6,5 @@ export * from './models/PhotoAsset';
 export * from './models/Stop';
 export * from './models/RouteLeg';
 export * from './models/Journey';
+export * from './models/YearRecap';
 export * from './validators/JourneyValidator';
