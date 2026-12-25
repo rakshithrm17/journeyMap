@@ -7,6 +7,7 @@ import {
   VehicleType,
 } from '../../core';
 import { Logger } from '../../utils/logger';
+import { simplifyPolyline } from '../../utils/geoUtils';
 import { GeodesicRouteService } from './GeodesicRouteService';
 
 interface OsrmRouteResponse {
@@ -70,13 +71,16 @@ export class OsrmRouteService implements IRouteProvider {
         return this.fallback.computeRoute(from, to, vehicle);
       }
 
-      const geometry = rawCoords
+      const rawValid = rawCoords
         .filter(([lng, lat]) => GeoCoordinate.isValidValues(lat, lng))
         .map(([lng, lat]) => new GeoCoordinate(lat, lng));
 
-      if (geometry.length < 2) {
+      if (rawValid.length < 2) {
         return this.fallback.computeRoute(from, to, vehicle);
       }
+
+      // Simplify huge 5,000+ vertex highway routes to ~360 crisp bend-preserving points
+      const geometry = simplifyPolyline(rawValid, 360);
 
       const result: RouteResult = {
         geometry,

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { GeoCoordinate, Journey, OutputMode, Stop, StopRole, VehicleType } from '../src/core';
-import { ANIMATION_TIMELINE, CameraSmoother, RouteAnimationController } from '../src/services';
-import { buildCumulativeDistances, samplePathByDistance } from '../src/utils/geoUtils';
+import {
+  ANIMATION_TIMELINE,
+  CameraSmoother,
+  RouteAnimationController,
+  computeLegZoom,
+} from '../src/services';
+import {
+  buildCumulativeDistances,
+  samplePathByDistance,
+  simplifyPolyline,
+} from '../src/utils/geoUtils';
 
 describe('Arc-length path sampling & RouteAnimationController', () => {
   it('samples uniformly along a polyline regardless of vertex density', () => {
@@ -55,10 +64,17 @@ describe('Arc-length path sampling & RouteAnimationController', () => {
     expect(journey.legs[0].distanceKm).toBe(336);
 
     const controller = new RouteAnimationController(journey);
-    const mid = controller.sampleAt(ANIMATION_TIMELINE.travelEnd * 0.5);
+    // Midpoint of the active move window (excluding the 14% arrival dwell)
+    const midMoveProgress = ANIMATION_TIMELINE.travelEnd * (0.5 * 0.86);
+    const mid = controller.sampleAt(midMoveProgress);
     expect(mid).not.toBeNull();
     expect(mid!.phase).toBe('travel');
     expect(mid!.traveledKm).toBeCloseTo(168, 0);
+
+    // Arrival dwell highlights the destination stop
+    const dwell = controller.sampleAt(ANIMATION_TIMELINE.travelEnd * 0.92);
+    expect(dwell?.phase).toBe('dwell');
+    expect(dwell?.highlightedStopId).toBe('dst');
 
     const outro = controller.sampleAt(0.85);
     expect(outro?.phase).toBe('outro');
@@ -88,5 +104,22 @@ describe('Arc-length path sampling & RouteAnimationController', () => {
     );
     expect(blended.lat).toBeCloseTo(13, 5);
     expect(blended.lng).toBeCloseTo(77, 5);
+  });
+
+  it('simplifies massive road polylines while keeping endpoints & bends', () => {
+    const dense = Array.from({ length: 1200 }, (_, i) => ({
+      lat: 12 + Math.sin(i / 40) * 0.2,
+      lng: 75 + (i / 1200) * 2.5,
+    }));
+    const simplified = simplifyPolyline(dense, 120);
+    expect(simplified.length).toBeLessThanOrEqual(120);
+    expect(simplified.length).toBeGreaterThan(20);
+    expect(simplified[0]).toEqual(dense[0]);
+    expect(simplified[simplified.length - 1]).toEqual(dense[dense.length - 1]);
+  });
+
+  it('computes tighter zoom for short legs than long flights', () => {
+    expect(computeLegZoom(120)).toBeGreaterThan(computeLegZoom(450));
+    expect(computeLegZoom(450)).toBeGreaterThan(computeLegZoom(4000));
   });
 });

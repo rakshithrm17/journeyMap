@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl';
+import maplibregl, { type Map as MapLibreMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   MAP_STYLE_PRESETS,
@@ -24,9 +24,47 @@ interface MapLibrePreviewPanelProps {
   readonly isRouting: boolean;
 }
 
-const ROUTE_BG_SOURCE = 'journey-route-bg';
-const ROUTE_ACTIVE_SOURCE = 'journey-route-active';
 const TERRAIN_SOURCE = 'terrarium-dem';
+const LEG_PREFIX = 'journey-leg-';
+
+function legSourceId(idx: number): string {
+  return `${LEG_PREFIX}src-${idx}`;
+}
+function legBgLayerId(idx: number): string {
+  return `${LEG_PREFIX}bg-${idx}`;
+}
+function legCasingLayerId(idx: number): string {
+  return `${LEG_PREFIX}casing-${idx}`;
+}
+function legActiveLayerId(idx: number): string {
+  return `${LEG_PREFIX}active-${idx}`;
+}
+
+/**
+ * Pure GPU line-gradient expression (zero CPU GeoJSON re-uploads per frame -> silky 60 fps!).
+ */
+function buildProgressGradient(color: string, progress01: number): unknown[] | string {
+  if (progress01 <= 0.002) {
+    return ['interpolate', ['linear'], ['line-progress'], 0, 'rgba(0,0,0,0)', 1, 'rgba(0,0,0,0)'];
+  }
+  if (progress01 >= 0.998) {
+    return ['interpolate', ['linear'], ['line-progress'], 0, color, 1, color];
+  }
+  const edge = Math.min(0.999, progress01 + 0.001);
+  return [
+    'interpolate',
+    ['linear'],
+    ['line-progress'],
+    0,
+    color,
+    progress01,
+    color,
+    edge,
+    'rgba(0,0,0,0)',
+    1,
+    'rgba(0,0,0,0)',
+  ];
+}
 
 export function MapLibrePreviewPanel({
   journey,
@@ -36,20 +74,22 @@ export function MapLibrePreviewPanel({
 }: MapLibrePreviewPanelProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const stopMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const stopMarkersRef = useRef<Array<{ id: string; marker: maplibregl.Marker; el: HTMLDivElement }>>([]);
   const vehicleMarkerRef = useRef<maplibregl.Marker | null>(null);
   const vehicleEmojiRef = useRef<HTMLSpanElement | null>(null);
   const vehicleRingRef = useRef<HTMLDivElement | null>(null);
   const compositorRef = useRef(new MapCanvasCompositor());
+  const mountedLegCountRef = useRef(0);
+  const lastLegProgressRef = useRef<number[]>([]);
+  const lastHighlightedStopRef = useRef<string | null>(null);
 
-  // Direct refs for silky 60 fps updates without React re-render jitter
+  // Direct refs for silky 60 fps GPU rendering without React re-render overhead
   const progressRef = useRef(0);
   const playingRef = useRef(true);
   const followRef = useRef(true);
-  const smootherRef = useRef(new CameraSmoother(2.4));
+  const smootherRef = useRef(new CameraSmoother(3.2));
   const outroStartRef = useRef<{ lat: number; lng: number; zoom: number } | null>(null);
   const overviewCameraRef = useRef<{ lat: number; lng: number; zoom: number } | null>(null);
-  const travelZoomRef = useRef(9.2);
 
   const [styleId, setStyleId] = useState<MapStylePresetId>(
     isDarkTheme ? 'dark' : 'liberty',
@@ -59,7 +99,7 @@ export function MapLibrePreviewPanel({
   const [followCamera, setFollowCamera] = useState(true);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(journey.aspectRatio);
   const [uiProgress, setUiProgress] = useState(0);
-  const [phaseLabel, setPhaseLabel] = useState<'travel' | 'outro' | 'hold'>('travel');
+  const [phaseLabel, setPhaseLabel] = useState<'travel' | 'dwell' | 'outro' | 'hold'>('travel');
   const [playing, setPlaying] = useState(true);
   const [mapReady, setMapReady] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -82,7 +122,6 @@ export function MapLibrePreviewPanel({
     [orderedStops],
   );
 
-  // Keep refs synchronized with latest toggle state
   useEffect(() => {
     playingRef.current = playing;
   }, [playing]);
@@ -99,85 +138,31 @@ export function MapLibrePreviewPanel({
 
     if (allPoints.length === 0) return null;
     if (allPoints.length === 1) {
-      return {
-        lat: allPoints[0].lat,
-        lng: allPoints[0].lng,
-        zoom: 10,
-      };
+      return { lat: allPoints[0].lat, lng: allPoints[0].lng, zoom: 10.5 };
     }
 
     const bounds = new maplibregl.LngLatBounds();
     allPoints.forEach((pt) => bounds.extend(pt.toLngLatTuple()));
-    const cam = map.cameraForBounds(bounds, { padding: 86, maxZoom: 11.5 });
+    const cam = map.cameraForBounds(bounds, { padding: 80, maxZoom: 11.5 });
     if (!cam || !cam.center) return null;
 
     const c = maplibregl.LngLat.convert(cam.center);
-    return {
-      lat: c.lat,
-      lng: c.lng,
-      zoom: cam.zoom ?? 7,
-    };
+    return { lat: c.lat, lng: c.lng, zoom: cam.zoom ?? 7 };
   };
 
-  const syncOverlayLayers = (map: MapLibreMap) => {
+  const clearLegLayers = (map: MapLibreMap) => {
+    for (let i = 0; i < mountedLegCountRef.current; i += 1) {
+      if (map.getLayer(legActiveLayerId(i))) map.removeLayer(legActiveLayerId(i));
+      if (map.getLayer(legCasingLayerId(i))) map.removeLayer(legCasingLayerId(i));
+      if (map.getLayer(legBgLayerId(i))) map.removeLayer(legBgLayerId(i));
+      if (map.getSource(legSourceId(i))) map.removeSource(legSourceId(i));
+    }
+    mountedLegCountRef.current = 0;
+    lastLegProgressRef.current = [];
+  };
+
+  const syncProjectionAndTerrain = (map: MapLibreMap) => {
     if (!map.getStyle()) return;
-
-    if (!map.getSource(ROUTE_BG_SOURCE)) {
-      map.addSource(ROUTE_BG_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-    }
-    if (!map.getSource(ROUTE_ACTIVE_SOURCE)) {
-      map.addSource(ROUTE_ACTIVE_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-    }
-
-    if (!map.getLayer('journey-route-bg-line')) {
-      map.addLayer({
-        id: 'journey-route-bg-line',
-        type: 'line',
-        source: ROUTE_BG_SOURCE,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#64748b',
-          'line-width': 3.5,
-          'line-opacity': 0.38,
-          'line-dasharray': [2, 2],
-        },
-      });
-    }
-
-    if (!map.getLayer('journey-route-active-casing')) {
-      map.addLayer({
-        id: 'journey-route-active-casing',
-        type: 'line',
-        source: ROUTE_ACTIVE_SOURCE,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#ffffff',
-          'line-width': 8.5,
-          'line-opacity': 0.94,
-        },
-      });
-    }
-
-    if (!map.getLayer('journey-route-active-line')) {
-      map.addLayer({
-        id: 'journey-route-active-line',
-        type: 'line',
-        source: ROUTE_ACTIVE_SOURCE,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': 5,
-          'line-opacity': 0.98,
-        },
-      });
-    }
-
     map.setProjection({ type: globeMode ? 'globe' : 'mercator' });
 
     if (terrain3d) {
@@ -190,12 +175,111 @@ export function MapLibrePreviewPanel({
           encoding: 'terrarium',
         });
       }
-      map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.5 });
-      map.setPitch(46);
+      map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.4 });
+      map.setPitch(44);
     } else {
       map.setTerrain(null);
       map.setPitch(0);
     }
+  };
+
+  /**
+   * Uploads each leg ONCE to MapLibre with `lineMetrics: true`.
+   * During playback, zero GeoJSON is re-sent — only GPU line-gradient uniforms update!
+   */
+  const mountStaticLegLayers = (map: MapLibreMap) => {
+    if (!map.getStyle()) return;
+    clearLegLayers(map);
+
+    journey.legs.forEach((leg, idx) => {
+      const color = VEHICLE_CONFIG[leg.vehicle].routeColor;
+      const initialProgress = isVideo ? 0 : 1;
+
+      map.addSource(legSourceId(idx), {
+        type: 'geojson',
+        lineMetrics: true,
+        data: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: leg.geometry.map((pt) => pt.toLngLatTuple()),
+          },
+        },
+      });
+
+      map.addLayer({
+        id: legBgLayerId(idx),
+        type: 'line',
+        source: legSourceId(idx),
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#64748b',
+          'line-width': 3.5,
+          'line-opacity': 0.3,
+          'line-dasharray': [2, 2],
+        },
+      });
+
+      map.addLayer({
+        id: legCasingLayerId(idx),
+        type: 'line',
+        source: legSourceId(idx),
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-width': 8.5,
+          'line-gradient': buildProgressGradient('#ffffff', initialProgress) as never,
+        },
+      });
+
+      map.addLayer({
+        id: legActiveLayerId(idx),
+        type: 'line',
+        source: legSourceId(idx),
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-width': 5,
+          'line-gradient': buildProgressGradient(color, initialProgress) as never,
+        },
+      });
+    });
+
+    mountedLegCountRef.current = journey.legs.length;
+    lastLegProgressRef.current = journey.legs.map(() => (isVideo ? 0 : 1));
+
+    // Render crisp square Polaroid photo markers
+    stopMarkersRef.current.forEach((item) => item.marker.remove());
+    stopMarkersRef.current = uniqueStops.map((stop, idx) => {
+      const el = document.createElement('div');
+      el.className = `map-stop-marker${idx === 0 ? ' is-source' : ''}`;
+
+      if (stop.photo) {
+        const card = document.createElement('div');
+        card.className = 'map-polaroid-card';
+        const img = document.createElement('img');
+        img.src = stop.photo.thumbnailDataUrl;
+        img.alt = stop.label;
+        const caption = document.createElement('div');
+        caption.className = 'map-polaroid-caption';
+        caption.textContent = stop.label;
+        card.appendChild(img);
+        card.appendChild(caption);
+        el.appendChild(card);
+      } else {
+        const dot = document.createElement('div');
+        dot.className = 'map-dot-pin';
+        const label = document.createElement('div');
+        label.className = 'map-stop-label';
+        label.textContent = stop.label;
+        el.appendChild(dot);
+        el.appendChild(label);
+      }
+
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat(stop.coordinate.toLngLatTuple())
+        .addTo(map);
+      return { id: stop.id, marker, el };
+    });
   };
 
   const applyFrameToMap = (
@@ -205,39 +289,47 @@ export function MapLibrePreviewPanel({
     updateCamera: boolean,
   ) => {
     const frame = controller.sampleAt(p01);
-    const activeSource = map.getSource(ROUTE_ACTIVE_SOURCE) as GeoJSONSource | undefined;
-
     if (!frame) {
       vehicleMarkerRef.current?.remove();
       vehicleMarkerRef.current = null;
-      activeSource?.setData({ type: 'FeatureCollection', features: [] });
       return;
     }
 
-    const features = [
-      ...frame.completedLegIndices.map((idx) => {
-        const leg = journey.legs[idx];
-        return {
-          type: 'Feature' as const,
-          properties: { color: VEHICLE_CONFIG[leg.vehicle].routeColor },
-          geometry: {
-            type: 'LineString' as const,
-            coordinates: leg.geometry.map((pt) => pt.toLngLatTuple()),
-          },
-        };
-      }),
-      {
-        type: 'Feature' as const,
-        properties: { color: frame.activeColor },
-        geometry: {
-          type: 'LineString' as const,
-          coordinates: frame.activeTrail.map((pt) => [pt.lng, pt.lat]),
-        },
-      },
-    ];
+    // Update GPU-only line-gradient ONLY for legs whose progress actually changed
+    for (let i = 0; i < mountedLegCountRef.current; i += 1) {
+      let desired = 0;
+      if (i < frame.activeLegIndex) desired = 1;
+      else if (i === frame.activeLegIndex) desired = frame.localLegProgress01;
 
-    activeSource?.setData({ type: 'FeatureCollection', features });
+      if (Math.abs((lastLegProgressRef.current[i] ?? -1) - desired) > 0.0008) {
+        lastLegProgressRef.current[i] = desired;
+        const color = VEHICLE_CONFIG[journey.legs[i].vehicle].routeColor;
+        if (map.getLayer(legCasingLayerId(i))) {
+          map.setPaintProperty(
+            legCasingLayerId(i),
+            'line-gradient',
+            buildProgressGradient('#ffffff', desired),
+          );
+        }
+        if (map.getLayer(legActiveLayerId(i))) {
+          map.setPaintProperty(
+            legActiveLayerId(i),
+            'line-gradient',
+            buildProgressGradient(color, desired),
+          );
+        }
+      }
+    }
 
+    // Highlight active destination Polaroid card during arrival dwell
+    if (lastHighlightedStopRef.current !== frame.highlightedStopId) {
+      lastHighlightedStopRef.current = frame.highlightedStopId;
+      for (const item of stopMarkersRef.current) {
+        item.el.classList.toggle('is-active', item.id === frame.highlightedStopId);
+      }
+    }
+
+    // Move vehicle marker along exact road coordinate
     if (!vehicleMarkerRef.current) {
       const wrapper = document.createElement('div');
       wrapper.className = 'map-vehicle-marker';
@@ -267,42 +359,35 @@ export function MapLibrePreviewPanel({
     if (!updateCamera || !followRef.current) return;
 
     const overview = overviewCameraRef.current ?? computeOverviewCamera(map);
-    if (!overview) return;
 
-    if (frame.phase === 'travel') {
+    if (frame.phase === 'travel' || frame.phase === 'dwell') {
       outroStartRef.current = null;
       const smoothCenter = smootherRef.current.update(frame.coordinate, dtSeconds);
-      // Smoothly zoom slightly closer than full overview for a cinematic drone feel
-      const targetTravelZoom = Math.min(10.2, Math.max(overview.zoom + 0.9, travelZoomRef.current));
+      const nextZoom = lerp(
+        map.getZoom(),
+        frame.targetZoom,
+        Math.min(1, dtSeconds * 2.2),
+      );
       map.jumpTo({
         center: [smoothCenter.lng, smoothCenter.lat],
-        zoom: lerp(map.getZoom(), targetTravelZoom, Math.min(1, dtSeconds * 2.5)),
+        zoom: nextZoom,
       });
-    } else {
-      // Smooth cinematic outro zoom-out revealing the ENTIRE completed trip!
+    } else if (overview) {
+      // Smooth outro zoom-out revealing the full completed journey!
       if (!outroStartRef.current) {
         const cur = map.getCenter();
-        outroStartRef.current = {
-          lat: cur.lat,
-          lng: cur.lng,
-          zoom: map.getZoom(),
-        };
+        outroStartRef.current = { lat: cur.lat, lng: cur.lng, zoom: map.getZoom() };
       }
       const start = outroStartRef.current;
-      const blended = CameraSmoother.blendCoordinates(
-        start,
-        overview,
-        frame.outroZoom01,
-      );
-      const zoom = lerp(start.zoom, overview.zoom, frame.outroZoom01);
+      const blended = CameraSmoother.blendCoordinates(start, overview, frame.outroZoom01);
       map.jumpTo({
         center: [blended.lng, blended.lat],
-        zoom,
+        zoom: lerp(start.zoom, overview.zoom, frame.outroZoom01),
       });
     }
   };
 
-  // Initialize MapLibre instance once
+  // Initialize MapLibre once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -311,21 +396,21 @@ export function MapLibrePreviewPanel({
       container: containerRef.current,
       style: preset.style,
       center: [76.9, 13.0],
-      zoom: 6,
+      zoom: 6.5,
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
     map.on('load', () => {
-      syncOverlayLayers(map);
+      syncProjectionAndTerrain(map);
       setMapReady(true);
     });
 
     mapRef.current = map;
 
     return () => {
-      stopMarkersRef.current.forEach((m) => m.remove());
+      stopMarkersRef.current.forEach((item) => item.marker.remove());
       stopMarkersRef.current = [];
       vehicleMarkerRef.current?.remove();
       vehicleMarkerRef.current = null;
@@ -343,8 +428,9 @@ export function MapLibrePreviewPanel({
     const preset = getMapStylePreset(styleId);
     map.setStyle(preset.style);
     map.once('style.load', () => {
-      syncOverlayLayers(map);
-      updateRouteGeometry();
+      mountedLegCountRef.current = 0; // Style reset drops old sources/layers
+      syncProjectionAndTerrain(map);
+      mountStaticLegLayers(map);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styleId]);
@@ -353,11 +439,11 @@ export function MapLibrePreviewPanel({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    syncOverlayLayers(map);
+    syncProjectionAndTerrain(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globeMode, terrain3d]);
 
-  // Resize map when aspect ratio changes
+  // Resize map on aspect ratio change
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -369,103 +455,33 @@ export function MapLibrePreviewPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aspectRatio]);
 
-  const updateRouteGeometry = () => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    const bgSource = map.getSource(ROUTE_BG_SOURCE) as GeoJSONSource | undefined;
-    bgSource?.setData({
-      type: 'FeatureCollection',
-      features: journey.legs.map((leg) => ({
-        type: 'Feature',
-        properties: { color: VEHICLE_CONFIG[leg.vehicle].routeColor },
-        geometry: {
-          type: 'LineString',
-          coordinates: leg.geometry.map((pt) => pt.toLngLatTuple()),
-        },
-      })),
-    });
-
-    if (!isVideo) {
-      const activeSource = map.getSource(ROUTE_ACTIVE_SOURCE) as GeoJSONSource | undefined;
-      activeSource?.setData({
-        type: 'FeatureCollection',
-        features: journey.legs.map((leg) => ({
-          type: 'Feature',
-          properties: { color: VEHICLE_CONFIG[leg.vehicle].routeColor },
-          geometry: {
-            type: 'LineString',
-            coordinates: leg.geometry.map((pt) => pt.toLngLatTuple()),
-          },
-        })),
-      });
-    }
-
-    // Render crisp square Polaroid photo markers
-    stopMarkersRef.current.forEach((marker) => marker.remove());
-    stopMarkersRef.current = uniqueStops.map((stop, idx) => {
-      const el = document.createElement('div');
-      el.className = `map-stop-marker${idx === 0 ? ' is-source' : ''}`;
-
-      if (stop.photo) {
-        const card = document.createElement('div');
-        card.className = 'map-polaroid-card';
-        const img = document.createElement('img');
-        img.src = stop.photo.thumbnailDataUrl;
-        img.alt = stop.label;
-        const caption = document.createElement('div');
-        caption.className = 'map-polaroid-caption';
-        caption.textContent = stop.label;
-        card.appendChild(img);
-        card.appendChild(caption);
-        el.appendChild(card);
-      } else {
-        const dot = document.createElement('div');
-        dot.className = 'map-dot-pin';
-        const label = document.createElement('div');
-        label.className = 'map-stop-label';
-        label.textContent = stop.label;
-        el.appendChild(dot);
-        el.appendChild(label);
-      }
-
-      return new maplibregl.Marker({ element: el, anchor: 'bottom' })
-        .setLngLat(stop.coordinate.toLngLatTuple())
-        .addTo(map);
-    });
-  };
-
-  // Refresh geometry, overview camera, and travel zoom when stops/routes change
+  // Upload static leg sources whenever stops or routes update
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    updateRouteGeometry();
+    mountStaticLegLayers(map);
 
     const overview = computeOverviewCamera(map);
     overviewCameraRef.current = overview;
+    outroStartRef.current = null;
 
-    if (overview) {
-      travelZoomRef.current = Math.min(10.5, overview.zoom + 0.9);
-      const startPt = journey.legs[0]?.geometry[0];
-      if (startPt && isVideo) {
-        smootherRef.current.reset(startPt);
-      } else {
-        smootherRef.current.reset(null);
-      }
-      outroStartRef.current = null;
-
-      if (!isVideo || !playingRef.current) {
-        map.flyTo({
-          center: [overview.lng, overview.lat],
-          zoom: overview.zoom,
-          duration: 700,
+    if (isVideo && journey.legs.length > 0) {
+      const startPt = journey.legs[0].geometry[0];
+      smootherRef.current.reset(startPt);
+      if (followRef.current) {
+        map.jumpTo({
+          center: [startPt.lng, startPt.lat],
+          zoom: controller.getLegZoom(0),
         });
       }
+    } else if (overview) {
+      smootherRef.current.reset(null);
+      map.flyTo({ center: [overview.lng, overview.lat], zoom: overview.zoom, duration: 700 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, revision, isVideo]);
 
-  // Direct 60 fps requestAnimationFrame loop (NO React setState per frame -> zero stutter/shake!)
+  // Ultra-smooth 60 fps animation loop using GPU line-gradient updates
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !isVideo || controller.legCount === 0) return;
@@ -473,11 +489,11 @@ export function MapLibrePreviewPanel({
     let rafId = 0;
     let lastTime = performance.now();
     let lastUiSync = 0;
-    // Comfortable cinematic pace including smooth outro zoom-out & hold
-    const cycleMs = Math.max(9500, controller.legCount * 8000);
+    // Balanced cinematic speed: ~5.5 s per leg + smooth outro zoom-out
+    const cycleMs = Math.max(8500, controller.legCount * 6500);
 
     const tick = (now: number) => {
-      const dtMs = Math.min(100, now - lastTime);
+      const dtMs = Math.min(80, now - lastTime);
       const dtSec = dtMs / 1000;
       lastTime = now;
 
@@ -493,8 +509,7 @@ export function MapLibrePreviewPanel({
 
       applyFrameToMap(map, progressRef.current, dtSec, playingRef.current);
 
-      // Throttle UI slider / phase badge updates to ~15 fps so React never interrupts WebGL!
-      if (now - lastUiSync > 65) {
+      if (now - lastUiSync > 80) {
         lastUiSync = now;
         const sampled = controller.sampleAt(progressRef.current);
         setUiProgress(progressRef.current);
@@ -523,7 +538,15 @@ export function MapLibrePreviewPanel({
     setUiProgress(0);
     setPhaseLabel('travel');
     outroStartRef.current = null;
-    smootherRef.current.reset(journey.legs[0]?.geometry[0] ?? null);
+    const startPt = journey.legs[0]?.geometry[0] ?? null;
+    smootherRef.current.reset(startPt);
+    const map = mapRef.current;
+    if (map && startPt) {
+      map.jumpTo({
+        center: [startPt.lng, startPt.lat],
+        zoom: controller.getLegZoom(0),
+      });
+    }
     setPlaying(true);
     setFollowCamera(true);
   };
@@ -539,6 +562,10 @@ export function MapLibrePreviewPanel({
       if (sampled) {
         setPhaseLabel(sampled.phase);
         smootherRef.current.reset(sampled.coordinate);
+        map.jumpTo({
+          center: [sampled.coordinate.lng, sampled.coordinate.lat],
+          zoom: sampled.targetZoom,
+        });
       }
       applyFrameToMap(map, nextVal, 0.016, false);
     }
@@ -581,7 +608,9 @@ export function MapLibrePreviewPanel({
               : hasRoadRoute
                 ? phaseLabel === 'outro' || phaseLabel === 'hold'
                   ? 'Full trip unzoomed overview'
-                  : 'Real road path • Smooth damped camera'
+                  : phaseLabel === 'dwell'
+                    ? 'Arrived at destination'
+                    : 'GPU 60fps road path • Zoomed per leg'
                 : journey.legs.length > 0
                   ? 'Smooth great-circle route active'
                   : 'Select Source & Destinations to plot your trip'}
@@ -637,7 +666,7 @@ export function MapLibrePreviewPanel({
               className={`chip-btn${followCamera ? ' active' : ''}`}
               onClick={() => setFollowCamera((f) => !f)}
             >
-              {followCamera ? 'Smooth Cam' : 'Free Cam'}
+              {followCamera ? 'Leg Follow' : 'Free Cam'}
             </button>
           )}
         </div>
