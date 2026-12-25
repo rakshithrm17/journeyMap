@@ -7,3 +7,4 @@ export * from './theme/ThemeService';
 export * from './map/RouteAnimationController';
 export * from './map/CameraSmoother';
 export * from './export/MapCanvasCompositor';
+export * from './export/MapVideoExporter';

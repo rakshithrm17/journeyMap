@@ -12,6 +12,7 @@ import { VEHICLE_CONFIG } from '../../config/vehicleConfig';
 import {
   CameraSmoother,
   MapCanvasCompositor,
+  MapVideoExporter,
   RouteAnimationController,
 } from '../../services';
 import { triggerBlobDownload } from '../../utils/fileUtils';
@@ -79,6 +80,8 @@ export function MapLibrePreviewPanel({
   const vehicleEmojiRef = useRef<HTMLSpanElement | null>(null);
   const vehicleRingRef = useRef<HTMLDivElement | null>(null);
   const compositorRef = useRef(new MapCanvasCompositor());
+  const videoExporterRef = useRef(new MapVideoExporter());
+  const exportAbortRef = useRef<AbortController | null>(null);
   const mountedLegCountRef = useRef(0);
   const lastLegProgressRef = useRef<number[]>([]);
   const lastHighlightedStopRef = useRef<string | null>(null);
@@ -103,6 +106,8 @@ export function MapLibrePreviewPanel({
   const [playing, setPlaying] = useState(true);
   const [mapReady, setMapReady] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [isExportingVideo, setIsExportingVideo] = useState(false);
 
   const isVideo = journey.outputMode === OutputMode.VIDEO;
 
@@ -409,7 +414,9 @@ export function MapLibrePreviewPanel({
 
     mapRef.current = map;
 
+    // Also keep video export cleanly aborted on unmount
     return () => {
+      exportAbortRef.current?.abort();
       stopMarkersRef.current.forEach((item) => item.marker.remove());
       stopMarkersRef.current = [];
       vehicleMarkerRef.current?.remove();
@@ -586,6 +593,61 @@ export function MapLibrePreviewPanel({
     }
   };
 
+  const handleExportVideo = async () => {
+    const map = mapRef.current;
+    if (!map || controller.legCount === 0 || isExportingVideo) return;
+
+    const wasPlaying = playingRef.current;
+    setPlaying(false);
+    setIsExportingVideo(true);
+    setExportProgress(0);
+    setExportStatus('Preparing MP4 video export...');
+
+    const abortController = new AbortController();
+    exportAbortRef.current = abortController;
+    const overview = computeOverviewCamera(map);
+
+    try {
+      const result = await videoExporterRef.current.export({
+        map,
+        journey,
+        fps: 30,
+        overviewCamera: overview,
+        signal: abortController.signal,
+        applyRouteProgress: (_frameIndex, p01) => {
+          applyFrameToMap(map, p01, 1 / 30, false);
+        },
+        onProgress: (p, label) => {
+          setExportProgress(p);
+          setExportStatus(label);
+        },
+      });
+
+      const safeName = journey.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'journey';
+      triggerBlobDownload(result.blob, `${safeName}.${result.extension}`);
+      setExportStatus(
+        result.encoderUsed === 'webcodecs-mp4'
+          ? 'Video downloaded (HD MP4, no watermark)!'
+          : 'Video downloaded (WebM fallback)!',
+      );
+      setTimeout(() => {
+        setExportStatus(null);
+        setExportProgress(null);
+      }, 3500);
+    } catch (err) {
+      setExportStatus(err instanceof Error ? err.message : 'Video export failed.');
+      setExportProgress(null);
+    } finally {
+      exportAbortRef.current = null;
+      setIsExportingVideo(false);
+      if (wasPlaying) setPlaying(true);
+    }
+  };
+
+  const handleCancelExport = () => {
+    exportAbortRef.current?.abort();
+  };
+
   const aspectClass =
     aspectRatio === AspectRatio.PORTRAIT_9_16
       ? 'frame-portrait'
@@ -617,14 +679,36 @@ export function MapLibrePreviewPanel({
           </span>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={uniqueStops.length === 0}
-          onClick={handleExportPng}
-        >
-          Download PNG
-        </button>
+        <div className="toolbar-group">
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={uniqueStops.length === 0 || isExportingVideo}
+            onClick={handleExportPng}
+          >
+            Download PNG
+          </button>
+          {isVideo && (
+            isExportingVideo ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={handleCancelExport}
+              >
+                Cancel Export
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={controller.legCount === 0}
+                onClick={handleExportVideo}
+              >
+                Download Video (MP4)
+              </button>
+            )
+          )}
+        </div>
       </div>
 
       {/* Map Style & View Toolbar */}
@@ -736,8 +820,21 @@ export function MapLibrePreviewPanel({
       )}
 
       {exportStatus && (
-        <div className="alert alert-warning" style={{ marginTop: 10 }}>
-          {exportStatus}
+        <div className="export-status-box" style={{ marginTop: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', marginBottom: exportProgress !== null ? 6 : 0 }}>
+            <strong>{exportStatus}</strong>
+            {exportProgress !== null && (
+              <span>{Math.round(exportProgress * 100)}%</span>
+            )}
+          </div>
+          {exportProgress !== null && (
+            <div className="export-progress-track">
+              <div
+                className="export-progress-fill"
+                style={{ width: `${Math.round(exportProgress * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
 
