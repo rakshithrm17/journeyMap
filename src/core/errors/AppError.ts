@@ -27,7 +27,7 @@ export class InvalidCoordinateError extends ValidationError {
 export class InvalidVehicleError extends ValidationError {
   public constructor(vehicle: unknown) {
     super(
-      `Unsupported vehicle "${String(vehicle)}". Allowed: car, bike, airplane, boat.`,
+      `Unsupported vehicle "${String(vehicle)}". Allowed: car, bike, train, airplane, boat.`,
       'INVALID_VEHICLE',
     );
   }

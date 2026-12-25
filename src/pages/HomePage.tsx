@@ -47,7 +47,7 @@ export function HomePage({ onSelectMode, onSelectRecap }: HomePageProps) {
           </span>
           <h2>Create Animated Video</h2>
           <p>
-            Watch your car, bike, airplane, or boat smoothly travel along real roads
+            Watch your car, bike, train, airplane, or boat smoothly travel along real routes
             with Polaroid photos and an outro zoom-out — ready for Reels &amp; Shorts.
           </p>
           <span className="mode-cta">Start Video Journey →</span>

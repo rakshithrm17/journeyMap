@@ -37,7 +37,7 @@ export class JourneyValidator {
     if (vehicle !== undefined && !isValidVehicleType(vehicle)) {
       errors.push({
         code: 'INVALID_VEHICLE',
-        message: 'Please select a valid vehicle: Car, Bike, Airplane, or Boat.',
+        message: 'Please select a valid vehicle: Car, Bike, Train, Airplane, or Boat.',
         severity: 'error',
         field: 'vehicle',
       });

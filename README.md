@@ -27,9 +27,9 @@ npm run build      # Build static bundle (dist/)
 
 1. Merge your changes into `main`.
 2. In GitHub repo **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
-3. Create/push the **`release`** branch from `main`:
+3. Create/push the **`Release`** branch from `main`:
    ```bash
-   git checkout -B release main
-   git push -u origin release
+   git checkout -B Release main
+   git push -u origin Release
    ```
 4. `.github/workflows/deploy.yml` automatically runs `typecheck`, `test`, `build`, and publishes your site live for free!
